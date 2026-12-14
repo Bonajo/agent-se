@@ -9,16 +9,39 @@ permissions:
 
 jobs:
   release:
-    name: goreleaser
+    name: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # goreleaser needs full history/tags for the changelog
+          fetch-depth: 0 # goreleaser needs full history/tags
+          token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
           cache: true
+      - name: compute next version from conventional commits
+        id: ver
+        run: |
+          LAST=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+          V=${LAST#v}
+          MAJOR=${V%%.*}; REST=${V#*.}; MINOR=${REST%%.*}; PATCH=${REST#*.}
+          BUMP=patch
+          if git log --format='%s' "$LAST..HEAD" | grep -qE '^[a-z]+(\([^)]*\))?!: '; then BUMP=major
+          elif git log --format='%s' "$LAST..HEAD" | grep -qE '^feat(\([^)]*\))?!?: '; then BUMP=minor
+          fi
+          case $BUMP in
+            major) MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR+1)); PATCH=0 ;;
+            *)     PATCH=$((PATCH+1)) ;;
+          esac
+          echo "bump=$BUMP last=$LAST version=v$MAJOR.$MINOR.$PATCH" >> "$GITHUB_OUTPUT"
+      - name: create and push version tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "${{ steps.ver.outputs.version }}"
+          git push origin "${{ steps.ver.outputs.version }}"
       - name: release
         uses: goreleaser/goreleaser-action@v6
         with:
