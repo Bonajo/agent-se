@@ -19,6 +19,30 @@ func TestAllConfigProvidersSupported(t *testing.T) {
 	}
 }
 
+func TestAPIKeyPrefersEnvOverStored(t *testing.T) {
+	c := &Config{Provider: "mistral", Model: "mistral-small-latest", APIKeyEnv: "MISTRAL_API_KEY", StoredKey: "stored-key"}
+	t.Setenv("MISTRAL_API_KEY", "env-key")
+	key, err := c.APIKey()
+	if err != nil || key != "env-key" {
+		t.Fatalf("env should win: key=%q err=%v", key, err)
+	}
+}
+
+func TestAPIKeyFallsBackToStored(t *testing.T) {
+	c := &Config{Provider: "mistral", Model: "mistral-small-latest", APIKeyEnv: "AGENT_SE_TEST_UNSET_KEY", StoredKey: "stored-key"}
+	key, err := c.APIKey()
+	if err != nil || key != "stored-key" {
+		t.Fatalf("stored key should be used: key=%q err=%v", key, err)
+	}
+}
+
+func TestAPIKeyMissing(t *testing.T) {
+	c := &Config{Provider: "mistral", Model: "mistral-small-latest", APIKeyEnv: "AGENT_SE_TEST_UNSET_KEY"}
+	if _, err := c.APIKey(); err == nil {
+		t.Fatal("want error when neither env nor stored key is set")
+	}
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	c := &Config{Provider: "mistral", Model: "mistral-small-latest", APIKeyEnv: "MISTRAL_API_KEY"}
