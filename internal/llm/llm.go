@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -85,11 +86,23 @@ func Supported(provider string) bool {
 	return false
 }
 
+// sanitize drops empty-content messages, which providers reject (400).
+func sanitize(history []Message) []Message {
+	out := make([]Message, 0, len(history))
+	for _, m := range history {
+		if strings.TrimSpace(m.Content) != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // Chat sends system + history and returns the assistant reply.
 func (c *Client) Chat(ctx context.Context, system string, history []Message) (string, error) {
 	if c.Budget != nil && c.Budget.Remaining() < 500 {
 		return "", fmt.Errorf("token budget exhausted (%d/%d used) — end the session or start a new one", c.Budget.Used, c.Budget.Cap)
 	}
+	history = sanitize(history)
 	switch c.Provider {
 	case "anthropic":
 		return c.chatAnthropic(ctx, system, history)
