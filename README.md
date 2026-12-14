@@ -19,7 +19,7 @@ agent-se --new                 # start a fresh 30-minute session
 agent-se --reset               # discard saved config and progress
 ```
 
-On first run you pick a provider (Anthropic, OpenAI, or Mistral) and model; the choice is saved to `~/.agent-se/config.json`. Progress is saved to `~/.agent-se/state.json` after every turn, so you can quit and resume anytime.
+On first run you pick a provider (Anthropic, OpenAI, or Mistral) and model. If the provider's env var isn't set, setup offers to store the API key locally in `~/.agent-se/config.json` (written with `0600`; the env var always takes precedence if both exist). Progress is saved to `~/.agent-se/state.json` after every turn, so you can quit and resume anytime.
 
 ## The 30-minute flow
 
