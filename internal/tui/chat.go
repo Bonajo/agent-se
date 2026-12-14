@@ -34,6 +34,7 @@ type chatLine struct {
 type replyMsg struct {
 	text    string
 	verdict string
+	done    bool
 	err     error
 }
 
@@ -125,6 +126,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.verdict != "" {
 			m.addLine("sys", fmt.Sprintf("drill verdict: %s", msg.verdict))
 		}
+		if msg.done {
+			m.state.Done = true
+			m.state.Phase = session.PhaseDone
+		}
 		if err := m.state.Save(); err != nil {
 			m.addLine("err", "could not save progress: "+err.Error())
 		}
@@ -166,11 +171,8 @@ func (m *Model) send(text string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		reply, verdict, err := t.HandleUser(ctx, text)
-		if err == nil && m.state.Phase == session.PhaseIntro && len(m.state.History) >= 6 {
-			t.Start() // calibration done after 3 Q&A pairs
-		}
-		return replyMsg{text: reply, verdict: verdict, err: err}
+		res, err := t.HandleUser(ctx, text)
+		return replyMsg{text: res.Reply, verdict: res.Verdict, done: res.Done, err: err}
 	}
 }
 

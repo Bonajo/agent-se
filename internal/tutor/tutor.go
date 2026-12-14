@@ -20,15 +20,32 @@ const SessionTokenCap = 60_000
 // historyLimit is how many recent turns we keep verbatim before summarizing.
 const historyLimit = 12
 
-var verdictRe = regexp.MustCompile(`(?m)^\s*VERDICT:\s*(pass|partial|fail)\s*$`)
+var (
+	verdictRe = regexp.MustCompile(`(?m)^\s*VERDICT:\s*(pass|partial|fail)\s*$`)
+	nextRe    = regexp.MustCompile(`(?m)^\s*NEXT:\s*$`)
+	doneRe    = regexp.MustCompile(`(?m)^\s*SESSION COMPLETE\s*$`)
+)
+
+// Result is the outcome of one learner turn.
+type Result struct {
+	Reply   string
+	Verdict string // drill verdict, if any
+	Done    bool   // tutor declared the session complete
+}
+
+// Chatter is anything that can complete a chat turn (llm.Client in prod,
+// a fake in tests).
+type Chatter interface {
+	Chat(ctx context.Context, system string, history []llm.Message) (string, error)
+}
 
 // Tutor drives one learner session.
 type Tutor struct {
-	Client *llm.Client
+	Client Chatter
 	State  *session.State
 }
 
-// New builds a Tutor with a fresh token budget.
+// New builds a Tutor with a fresh token budget on the given client.
 func New(client *llm.Client, st *session.State) *Tutor {
 	client.Budget = &llm.Budget{Cap: SessionTokenCap}
 	return &Tutor{Client: client, State: st}
@@ -42,11 +59,11 @@ func (t *Tutor) SystemPrompt() string {
 	b.WriteString("The session has a hard 30-minute budget; keep moving. ")
 	switch t.State.Phase {
 	case session.PhaseIntro:
-		b.WriteString("\n\nPhase: intro/calibration. Ask 3 quick questions one at a time to gauge the learner's experience with agents (tools used, biggest frustration, what they want from the session). Then say you'll start block 1.")
+		b.WriteString("\n\nPhase: intro/calibration. Ask 3 quick questions one at a time to gauge the learner's experience with agents (tools used, biggest frustration, what they want from the session). When calibration is done, say you'll start block 1 and end your reply with a final line exactly: NEXT:")
 	case session.PhaseBlock:
 		if t.State.BlockIdx < len(curriculum.Blocks) {
 			blk := curriculum.Blocks[t.State.BlockIdx]
-			fmt.Fprintf(&b, "\n\nPhase: concept block %d/4. %s", t.State.BlockIdx+1, blk.SystemPrompt)
+			fmt.Fprintf(&b, "\n\nPhase: concept block %d/4. %s When you have covered the block, end your reply with a final line exactly: NEXT:", t.State.BlockIdx+1, blk.SystemPrompt)
 		}
 	case session.PhaseDrill:
 		if t.State.BlockIdx < len(curriculum.Blocks) {
@@ -63,30 +80,43 @@ func (t *Tutor) SystemPrompt() string {
 		for _, r := range curriculum.Readings {
 			b.WriteString("\n- " + r)
 		}
-		b.WriteString("\nEnd with: SESSION COMPLETE.")
+		b.WriteString("\nEnd your reply with a final line exactly: SESSION COMPLETE")
 	}
 	return b.String()
 }
 
-// HandleUser processes one learner turn. It returns the tutor reply, a drill
-// verdict (empty unless the reply contained one), and any error.
-func (t *Tutor) HandleUser(ctx context.Context, input string) (reply string, verdict string, err error) {
+// HandleUser processes one learner turn. It parses machine-readable markers
+// (VERDICT/NEXT/SESSION COMPLETE) out of the tutor reply, advances the state
+// machine accordingly, and persists nothing itself (the caller saves state).
+func (t *Tutor) HandleUser(ctx context.Context, input string) (Result, error) {
+	var res Result
 	t.State.History = append(t.State.History, llm.Message{Role: "user", Content: input})
 	history := t.compress()
-	reply, err = t.Client.Chat(ctx, t.SystemPrompt(), history)
+	reply, err := t.Client.Chat(ctx, t.SystemPrompt(), history)
 	if err != nil {
-		return "", "", err
+		return res, err
 	}
-	// Parse verdict if the reply carries one (drills only).
 	if m := verdictRe.FindStringSubmatch(reply); m != nil {
-		verdict = m[1]
-		reply = strings.TrimSpace(verdictRe.ReplaceAllString(reply, ""))
+		res.Verdict = m[1]
+		reply = verdictRe.ReplaceAllString(reply, "")
 	}
+	if doneRe.MatchString(reply) {
+		res.Done = true
+		reply = doneRe.ReplaceAllString(reply, "")
+	}
+	next := nextRe.MatchString(reply)
+	reply = strings.TrimSpace(nextRe.ReplaceAllString(reply, ""))
+	res.Reply = reply
 	t.State.History = append(t.State.History, llm.Message{Role: "assistant", Content: reply})
-	if verdict != "" {
-		t.recordVerdict(verdict)
+	if res.Verdict != "" {
+		t.recordVerdict(res.Verdict)
+	} else if next && t.State.Phase != session.PhaseDrill {
+		t.advance()
+	} else if res.Done {
+		t.State.Phase = session.PhaseDone
+		t.State.Done = true
 	}
-	return reply, verdict, nil
+	return res, nil
 }
 
 // recordVerdict stores the verdict for the current drill and advances phase.
@@ -123,16 +153,6 @@ func (t *Tutor) advance() {
 	case session.PhaseOutro:
 		t.State.Phase = session.PhaseDone
 		t.State.Done = true
-	}
-}
-
-// Advance is the exported version used by the TUI to move past intro/outro.
-func (t *Tutor) Advance() { t.advance() }
-
-// IntroDone marks calibration complete.
-func (t *Tutor) Start() {
-	if t.State.Phase == session.PhaseIntro {
-		t.advance()
 	}
 }
 
