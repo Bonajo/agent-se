@@ -13,13 +13,13 @@ go install github.com/bonajo/agent-se@latest
 ## Usage
 
 ```sh
-export ANTHROPIC_API_KEY=...   # or OPENAI_API_KEY
+export ANTHROPIC_API_KEY=...   # or OPENAI_API_KEY, or MISTRAL_API_KEY
 agent-se                       # start or resume your session
 agent-se --new                 # start a fresh 30-minute session
 agent-se --reset               # discard saved config and progress
 ```
 
-On first run you pick a provider (Anthropic or OpenAI) and model; the choice is saved to `~/.agent-se/config.json`. Progress is saved to `~/.agent-se/state.json` after every turn, so you can quit and resume anytime.
+On first run you pick a provider (Anthropic, OpenAI, or Mistral) and model; the choice is saved to `~/.agent-se/config.json`. Progress is saved to `~/.agent-se/state.json` after every turn, so you can quit and resume anytime.
 
 ## The 30-minute flow
 
