@@ -11,13 +11,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 // Config is the persisted first-run configuration.
 type Config struct {
-	Provider  string `json:"provider"`    // "anthropic" or "openai"
+	Provider  string `json:"provider"`    // "anthropic", "openai", or "mistral"
 	Model     string `json:"model"`       // provider-specific model id
 	APIKeyEnv string `json:"api_key_env"` // env var that holds the API key
+	StoredKey string `json:"api_key,omitempty"` // optional key stored locally, used when the env var is unset
 }
 
 // DefaultFor maps a provider to its default model and key env var.
@@ -78,13 +81,16 @@ func Save(c *Config) error {
 	return os.WriteFile(p, raw, 0o600)
 }
 
-// APIKey returns the API key from the environment, or an error if unset.
+// APIKey returns the API key: the environment variable wins if set,
+// otherwise the locally stored key from setup is used.
 func (c *Config) APIKey() (string, error) {
-	key := strings.TrimSpace(os.Getenv(c.APIKeyEnv))
-	if key == "" {
-		return "", fmt.Errorf("environment variable %s is not set — export your API key first", c.APIKeyEnv)
+	if key := strings.TrimSpace(os.Getenv(c.APIKeyEnv)); key != "" {
+		return key, nil
 	}
-	return key, nil
+	if key := strings.TrimSpace(c.StoredKey); key != "" {
+		return key, nil
+	}
+	return "", fmt.Errorf("no API key available: export %s or re-run 'agent-se --reset' to enter it at setup", c.APIKeyEnv)
 }
 
 // Ensure returns the saved config, running the first-run prompt if missing.
@@ -140,11 +146,34 @@ func prompt() (*Config, error) {
 	}
 	c := &Config{Provider: provider, Model: model, APIKeyEnv: def.KeyEnv}
 	if _, err := c.APIKey(); err != nil {
-		fmt.Printf("Warning: %v\n", err)
+		fmt.Printf("%s is not set.\n", c.APIKeyEnv)
+		fmt.Print("Enter your API key now to store it locally in ~/.agent-se/config.json (leave empty to use the env var later): ")
+		key, err := readSecret(r)
+		if err != nil {
+			return nil, err
+		}
+		c.StoredKey = strings.TrimSpace(key)
+		if c.StoredKey == "" {
+			fmt.Printf("No key stored — export %s before running agent-se.\n", c.APIKeyEnv)
+		}
 	}
 	if err := Save(c); err != nil {
 		return nil, err
 	}
 	fmt.Printf("Saved config to ~/.agent-se/config.json (provider=%s model=%s)\n", c.Provider, c.Model)
 	return c, nil
+}
+
+// readSecret reads a line without echo when stdin is a terminal, and falls
+// back to a plain line read for piped input.
+func readSecret(r *bufio.Reader) (string, error) {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		raw, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Println() // newline after the hidden input
+		if err != nil {
+			return "", err
+		}
+		return string(raw), nil
+	}
+	return r.ReadString('\n')
 }
