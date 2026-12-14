@@ -24,6 +24,7 @@ type Config struct {
 var DefaultFor = map[string]struct{ Model, KeyEnv string }{
 	"anthropic": {Model: "claude-haiku-4-5", KeyEnv: "ANTHROPIC_API_KEY"},
 	"openai":    {Model: "gpt-4o-mini", KeyEnv: "OPENAI_API_KEY"},
+	"mistral":   {Model: "mistral-small-latest", KeyEnv: "MISTRAL_API_KEY"},
 }
 
 // Dir returns the agent-se state directory (~/.agent-se), creating it if needed.
@@ -110,7 +111,8 @@ func prompt() (*Config, error) {
 	fmt.Println("You bring your own API key (BYOK). Choose a provider:")
 	fmt.Println("  1) Anthropic (Claude)   — uses ANTHROPIC_API_KEY")
 	fmt.Println("  2) OpenAI (GPT)         — uses OPENAI_API_KEY")
-	fmt.Print("Choice [1/2]: ")
+	fmt.Println("  3) Mistral              — uses MISTRAL_API_KEY")
+	fmt.Print("Choice [1/2/3]: ")
 	line, err := r.ReadString('\n')
 	if err != nil {
 		return nil, err
@@ -121,6 +123,8 @@ func prompt() (*Config, error) {
 		provider = "anthropic"
 	case "2", "openai", "OpenAI":
 		provider = "openai"
+	case "3", "mistral", "Mistral":
+		provider = "mistral"
 	default:
 		return nil, fmt.Errorf("invalid choice %q", strings.TrimSpace(line))
 	}
