@@ -26,16 +26,18 @@ jobs:
           LAST=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
           V=${LAST#v}
           MAJOR=${V%%.*}; REST=${V#*.}; MINOR=${REST%%.*}; PATCH=${REST#*.}
+          if git rev-parse -q --verify "$LAST" >/dev/null 2>&1; then RANGE="$LAST..HEAD"; else RANGE="HEAD"; fi
           BUMP=patch
-          if git log --format='%s' "$LAST..HEAD" | grep -qE '^[a-z]+(\([^)]*\))?!: '; then BUMP=major
-          elif git log --format='%s' "$LAST..HEAD" | grep -qE '^feat(\([^)]*\))?!?: '; then BUMP=minor
+          if git log --format='%s' "$RANGE" | grep -qE '^[a-z]+(\([^)]*\))?!: '; then BUMP=major
+          elif git log --format='%s' "$RANGE" | grep -qE '^feat(\([^)]*\))?!?: '; then BUMP=minor
           fi
           case $BUMP in
             major) MAJOR=$((MAJOR+1)); MINOR=0; PATCH=0 ;;
             minor) MINOR=$((MINOR+1)); PATCH=0 ;;
             *)     PATCH=$((PATCH+1)) ;;
           esac
-          echo "bump=$BUMP last=$LAST version=v$MAJOR.$MINOR.$PATCH" >> "$GITHUB_OUTPUT"
+          echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
+          echo "version=v$MAJOR.$MINOR.$PATCH" >> "$GITHUB_OUTPUT"
       - name: create and push version tag
         run: |
           git config user.name "github-actions[bot]"
