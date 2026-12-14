@@ -122,7 +122,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.addLine("err", msg.err.Error())
 			return m, nil
 		}
-		m.addLine("tutor", msg.text)
+		if msg.text != "" { // marker-only replies render as nothing
+			m.addLine("tutor", msg.text)
+		}
 		if msg.verdict != "" {
 			m.addLine("sys", fmt.Sprintf("drill verdict: %s", msg.verdict))
 		}

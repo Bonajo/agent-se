@@ -107,7 +107,11 @@ func (t *Tutor) HandleUser(ctx context.Context, input string) (Result, error) {
 	next := nextRe.MatchString(reply)
 	reply = strings.TrimSpace(nextRe.ReplaceAllString(reply, ""))
 	res.Reply = reply
-	t.State.History = append(t.State.History, llm.Message{Role: "assistant", Content: reply})
+	// Never persist an empty assistant turn: providers reject empty-content
+	// assistant messages with a 400 on the next request.
+	if reply != "" {
+		t.State.History = append(t.State.History, llm.Message{Role: "assistant", Content: reply})
+	}
 	if res.Verdict != "" {
 		t.recordVerdict(res.Verdict)
 	} else if next && t.State.Phase != session.PhaseDrill {

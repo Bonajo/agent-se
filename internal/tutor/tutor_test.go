@@ -106,6 +106,27 @@ func TestCompressKeepsRecentTurns(t *testing.T) {
 	}
 }
 
+func TestMarkerOnlyReplyLeavesNoEmptyAssistantMessage(t *testing.T) {
+	tt := newTestTutor("NEXT:")
+	tt.State.Phase = session.PhaseIntro
+	res, err := tt.HandleUser(context.Background(), "claude, nothing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Reply != "" {
+		t.Fatalf("marker-only reply should render empty, got %q", res.Reply)
+	}
+	for _, m := range tt.State.History {
+		if m.Role == "assistant" && strings.TrimSpace(m.Content) == "" {
+			t.Fatalf("empty assistant message persisted in history: %+v", tt.State.History)
+		}
+	}
+	// state advanced past intro
+	if tt.State.Phase != session.PhaseBlock {
+		t.Fatalf("want phase=block, got %s", tt.State.Phase)
+	}
+}
+
 func TestBudgetExhaustion(t *testing.T) {
 	b := &llm.Budget{Cap: 100, Used: 99}
 	if b.Remaining() != 1 {
