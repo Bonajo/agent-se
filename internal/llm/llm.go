@@ -69,6 +69,22 @@ func New(provider, model, apiKey string, budget *Budget) *Client {
 	}
 }
 
+// Provider endpoint URLs.
+const (
+	anthropicURL = "https://api.anthropic.com/v1/messages"
+	openaiURL    = "https://api.openai.com/v1/chat/completions"
+	mistralURL   = "https://api.mistral.ai/v1/chat/completions"
+)
+
+// Supported reports whether the provider is implemented.
+func Supported(provider string) bool {
+	switch provider {
+	case "anthropic", "openai", "mistral":
+		return true
+	}
+	return false
+}
+
 // Chat sends system + history and returns the assistant reply.
 func (c *Client) Chat(ctx context.Context, system string, history []Message) (string, error) {
 	if c.Budget != nil && c.Budget.Remaining() < 500 {
@@ -78,7 +94,10 @@ func (c *Client) Chat(ctx context.Context, system string, history []Message) (st
 	case "anthropic":
 		return c.chatAnthropic(ctx, system, history)
 	case "openai":
-		return c.chatOpenAI(ctx, system, history)
+		return c.chatCompletions(ctx, openaiURL, system, history)
+	case "mistral":
+		// Mistral's La Plateforme API is OpenAI-compatible.
+		return c.chatCompletions(ctx, mistralURL, system, history)
 	default:
 		return "", fmt.Errorf("unsupported provider %q", c.Provider)
 	}
@@ -151,7 +170,7 @@ func (c *Client) chatAnthropic(ctx context.Context, system string, history []Mes
 		msgs = append(msgs, m)
 	}
 	body := anthropicRequest{Model: c.Model, MaxTokens: 1024, System: system, Messages: msgs}
-	raw, err := c.post(ctx, "https://api.anthropic.com/v1/messages", map[string]string{
+	raw, err := c.post(ctx, anthropicURL, map[string]string{
 		"x-api-key":         c.APIKey,
 		"anthropic-version": "2023-06-01",
 	}, body)
@@ -205,7 +224,9 @@ type openaiResponse struct {
 	} `json:"error"`
 }
 
-func (c *Client) chatOpenAI(ctx context.Context, system string, history []Message) (string, error) {
+// chatCompletions talks to any OpenAI-compatible chat completions endpoint
+// (OpenAI, Mistral, and others) at the given URL.
+func (c *Client) chatCompletions(ctx context.Context, url, system string, history []Message) (string, error) {
 	msgs := make([]openaiMessage, 0, len(history)+1)
 	if system != "" {
 		msgs = append(msgs, openaiMessage{Role: "system", Content: system})
@@ -214,7 +235,7 @@ func (c *Client) chatOpenAI(ctx context.Context, system string, history []Messag
 		msgs = append(msgs, openaiMessage{Role: m.Role, Content: m.Content})
 	}
 	body := openaiRequest{Model: c.Model, MaxTokens: 1024, Messages: msgs}
-	raw, err := c.post(ctx, "https://api.openai.com/v1/chat/completions", map[string]string{
+	raw, err := c.post(ctx, url, map[string]string{
 		"Authorization": "Bearer " + c.APIKey,
 	}, body)
 	if err != nil {
